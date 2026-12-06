@@ -12,6 +12,8 @@ let state = null;
 let pendingState = null;
 let clockOffset = 0;
 let selected = null; // currently selected target (before confirm)
+let selectedMulti = []; // cupid: two lovers
+let witchMode = null; // 'heal' | 'poison'
 let roleHidden = true;
 let lastPhaseKey = '';
 
@@ -96,6 +98,8 @@ function applyState(s) {
   const key = s.phase + ':' + s.day;
   if (key !== lastPhaseKey) {
     selected = null;
+    selectedMulti = [];
+    witchMode = null;
     if (lastPhaseKey && navigator.vibrate) navigator.vibrate(150);
     roleHidden = true; // hide role card on every phase change (privacy)
     lastPhaseKey = key;
@@ -130,7 +134,7 @@ setInterval(() => {
 }, 250);
 
 // ---------- rendering helpers ----------
-const NIGHT_PHASES = ['lobby', 'roleReveal', 'night', 'hunter'];
+const NIGHT_PHASES = ['lobby', 'roleReveal', 'night', 'revenge'];
 const role = k => state.roles[k];
 const pById = id => state.players.find(p => p.id === id);
 
@@ -144,13 +148,14 @@ function playerChip(p, opts = {}) {
   const classes = ['chip'];
   if (!p.alive) classes.push('dead');
   if (opts.selectable) classes.push('selectable');
-  if (opts.selectable && selected === p.id) classes.push('selected');
+  if (opts.selectable && (selected === p.id || selectedMulti.includes(p.id))) classes.push('selected');
+  if (p.winner) classes.push('winner-chip');
   if (opts.disabled) classes.push('disabled');
   const isMe = p.id === state.me.id;
   return `<div class="${classes.join(' ')}" ${opts.selectable && !opts.disabled ? `data-select="${p.id}"` : ''}>
     <div class="chip-top">
       <span class="dot ${p.connected ? 'on' : 'off'}" title="${p.connected ? 'ออนไลน์' : 'หลุด'}"></span>
-      <span class="chip-name">${p.id === state.hostId ? '👑 ' : ''}${esc(p.name)}${isMe ? ' (คุณ)' : ''}</span>
+      <span class="chip-name">${p.winner ? '🏆 ' : ''}${p.id === state.hostId ? '👑 ' : ''}${esc(p.name)}${isMe ? ' (คุณ)' : ''}${p.lover ? ' 💞' : ''}</span>
       ${opts.showReady && p.alive ? `<span class="tick">${p.ready ? '✅' : '⏳'}</span>` : ''}
     </div>
     ${p.role ? `<div class="chip-role">${roleBadge(p.role)}</div>` : ''}
@@ -188,16 +193,31 @@ function myRoleCard(big = false) {
   if (roleHidden && !big) {
     return `<div class="rolecard hidden-role" data-act="toggleRole">🂠 แตะเพื่อดูบทบาทของคุณ</div>`;
   }
-  const wolves = me.role === 'werewolf'
-    ? state.players.filter(p => p.role === 'werewolf' && p.id !== me.id).map(p => esc(p.name))
-    : [];
+  const others = state.players.filter(p => p.id !== me.id && p.role);
+  const killers = others.filter(p => role(p.role).killer).map(p => `${esc(p.name)} ${role(p.role).emoji}`);
+  let extra = '';
+  if (r.killer) extra = `ฝูงหมาป่า: ${killers.length ? killers.join(', ') : 'ไม่มี (คุณเป็นหมาป่าตัวเดียว)'}`;
+  if (me.role === 'minion') extra = `หมาป่าที่คุณรับใช้: ${killers.join(', ') || '-'}`;
+  if (me.role === 'mason') {
+    const m = others.filter(p => p.role === 'mason').map(p => esc(p.name));
+    extra = `ฝาแฝดของคุณ: ${m.join(', ') || 'ไม่มี (คุณเป็นฝาแฝดคนเดียว)'}`;
+  }
   return `<div class="rolecard team-${r.team} ${big ? 'big' : ''}" data-act="toggleRole">
     <div class="role-emoji">${r.emoji}</div>
     <div class="role-name">${esc(r.name)}</div>
     <div class="role-desc">${esc(r.desc)}</div>
-    ${me.role === 'werewolf' ? `<div class="role-extra">เพื่อนหมาป่า: ${wolves.length ? wolves.join(', ') : 'ไม่มี (คุณเป็นหมาป่าตัวเดียว)'}</div>` : ''}
+    <div class="muted small">${TEAM_NAMES[r.team]}</div>
+    ${extra ? `<div class="role-extra">${extra}</div>` : ''}
     ${!big ? '<div class="muted small">แตะเพื่อซ่อน</div>' : ''}
   </div>`;
+}
+
+const TEAM_NAMES = { village: 'ฝ่ายชาวบ้าน', wolf: 'ฝ่ายหมาป่า', neutral: 'ฝ่ายอิสระ (เล่นเพื่อตัวเอง)' };
+
+function notesBox() {
+  if (!state.notes?.length) return '';
+  return `<details class="card notes" ${state.phase === 'night' ? 'open' : ''}><summary>📒 สมุดลับของคุณ (${state.notes.length})</summary>
+    ${state.notes.slice().reverse().map(n => `<div>${esc(n.text)}</div>`).join('')}</details>`;
 }
 
 function announcementBox() {
@@ -219,9 +239,12 @@ function viewLobby() {
   const total = state.roleOrder.reduce((a, k) => a + s.roles[k], 0);
   const n = state.players.length;
   const link = `${location.origin}${location.pathname}?room=${state.code}`;
+  let lastTeam = null;
   const roleRows = state.roleOrder.map(k => {
     const r = role(k);
-    return `<div class="role-row">
+    const head = r.team !== lastTeam ? `<div class="team-head team-${r.team}">${TEAM_NAMES[r.team]}</div>` : '';
+    lastTeam = r.team;
+    return `${head}<div class="role-row ${s.roles[k] ? 'active' : ''}">
       <div class="role-row-name">${r.emoji} <b>${esc(r.name)}</b><div class="muted small">${esc(r.desc)}</div></div>
       <div class="stepper">
         ${host ? `<button class="mini" data-role="${k}" data-d="-1">−</button>` : ''}
@@ -277,52 +300,77 @@ function viewRoleReveal() {
     <div class="grid">${state.players.map(p => playerChip(p, { showReady: true })).join('')}</div>`;
 }
 
+function waitingBox(text) {
+  const tonight = (state.notes || []).filter(x => x.day === state.day);
+  return `${tonight.map(x => `<div class="reveal ${/หมาป่า!|หมอดู!/.test(x.text) ? 'wolf' : 'safe'}">${esc(x.text)}</div>`).join('')}
+    <div class="reveal safe">${text}</div><p class="muted center">รอคนอื่น...</p>`;
+}
+
 function viewNight() {
   const me = state.me;
   const n = state.night || {};
+  const a = n.myAction || {};
+  const alive = state.players.filter(p => p.alive);
+  const aliveOthers = alive.filter(p => p.id !== me.id);
   let body = '';
   if (!me.alive) {
     body = '<p class="center muted">👻 คุณตายแล้ว — นั่งดูเงียบ ๆ นะ</p>';
-  } else if (me.role === 'werewolf') {
-    const targets = state.players.filter(p => p.alive && p.role !== 'werewolf');
+  } else if (n.kind === 'wolf') {
+    const targets = alive.filter(p => !(p.role && role(p.role).killer));
     const votes = n.wolfVotes || [];
-    if (!selected && n.myTarget) selected = n.myTarget;
+    if (!selected && a.targetId) selected = a.targetId;
     body = `<h3>🐺 เลือกเหยื่อคืนนี้</h3>
       <p class="muted small">หมาป่าทุกตัวเห็นการเลือกของกันและกัน เปลี่ยนใจได้จนกว่าทุกคนจะกดเสร็จ (เสียงข้างมากชนะ เสมอ = สุ่ม)</p>
       ${targetPicker(targets, {
-        confirmLabel: n.myTarget ? '🔁 เปลี่ยนเป็น' : '🩸 กัด',
+        confirmLabel: a.targetId ? '🔁 เปลี่ยนเป็น' : '🩸 กัด',
         extraFor: p => {
           const by = votes.filter(v => v.to === p.id).map(v => esc(pById(v.from)?.name));
           return by.length ? `<div class="votes">🐺 ${by.join(', ')}</div>` : '';
         },
       })}`;
-  } else if (me.role === 'seer') {
-    const results = (state.seerResults || []).filter(r => r.day === state.day);
-    if (n.myTarget) {
-      const r = results[results.length - 1];
-      body = `<div class="reveal ${r?.isWolf ? 'wolf' : 'safe'}">🔮 ${esc(pById(n.myTarget)?.name)} ${r?.isWolf ? 'เป็น 🐺 หมาป่า!' : 'ไม่ใช่หมาป่า 😇'}</div>
-        <p class="muted center">รอคนอื่น...</p>`;
-    } else {
-      body = `<h3>🔮 เลือกคนที่จะส่อง</h3>${targetPicker(state.players.filter(p => p.alive && p.id !== me.id), { confirmLabel: '🔮 ส่อง' })}`;
-    }
-  } else if (me.role === 'doctor') {
-    if (n.myTarget) {
-      body = `<div class="reveal safe">💉 คืนนี้คุณปกป้อง ${esc(pById(n.myTarget)?.name)}</div><p class="muted center">รอคนอื่น...</p>`;
-    } else {
-      body = `<h3>💉 เลือกคนที่จะปกป้อง</h3>
-        ${n.lastDoctorTarget ? `<p class="muted small">คืนก่อนปกป้อง ${esc(pById(n.lastDoctorTarget)?.name)} — คืนนี้เลือกซ้ำไม่ได้</p>` : ''}
-        ${targetPicker(state.players.filter(p => p.alive), { confirmLabel: '🛡 ปกป้อง', disabledIds: [n.lastDoctorTarget] })}`;
-    }
+  } else if (n.done) {
+    const t = a.targetId ? esc(pById(a.targetId)?.name) : '';
+    const msg = {
+      protect: me.role === 'bodyguard' ? `🛡️ คืนนี้คุณเฝ้า ${t}` : `💉 คืนนี้คุณปกป้อง ${t}`,
+      kill: `🔪 คืนนี้คุณเลือกฆ่า ${t}`,
+      witch: a.mode === 'heal' ? `🧪 คุณใช้ยารักษากับ ${t}` : a.mode === 'poison' ? `☠️ คุณวางยาพิษ ${t}` : '🧙 คืนนี้คุณไม่ใช้ยา',
+      cupid: '💘 แผลงศรเรียบร้อย',
+    }[n.kind] || '😴 คุณหลับแล้ว... รอเช้า';
+    body = waitingBox(msg);
+  } else if (n.kind === 'check') {
+    const seer = me.role === 'seer';
+    body = `<h3>${seer ? '🔮 เลือกคนที่จะส่อง (เป็นหมาป่าไหม?)' : '🧿 เลือกคนที่จะส่อง (เป็นหมอดูไหม?)'}</h3>
+      ${targetPicker(aliveOthers, { confirmLabel: '🔍 ส่อง' })}`;
+  } else if (n.kind === 'protect') {
+    const doctor = me.role === 'doctor';
+    body = `<h3>${doctor ? '💉 เลือกคนที่จะปกป้อง' : '🛡️ เลือกคนที่จะเฝ้า (ถ้าเขาถูกฆ่า คุณตายแทน)'}</h3>
+      ${doctor && n.lastTarget ? `<p class="muted small">คืนก่อนปกป้อง ${esc(pById(n.lastTarget)?.name)} — คืนนี้เลือกซ้ำไม่ได้</p>` : ''}
+      ${targetPicker(doctor ? alive : aliveOthers, { confirmLabel: doctor ? '💉 ปกป้อง' : '🛡️ เฝ้า', disabledIds: [n.lastTarget] })}`;
+  } else if (n.kind === 'kill') {
+    body = `<h3>🔪 เลือกเหยื่อของคุณคืนนี้</h3>${targetPicker(aliveOthers, { confirmLabel: '🔪 ฆ่า' })}`;
+  } else if (n.kind === 'medium') {
+    body = `<h3>🕯️ เลือกวิญญาณที่จะคุยด้วย</h3>${targetPicker(state.players.filter(p => !p.alive), { confirmLabel: '🕯️ เรียกวิญญาณ' })}`;
+  } else if (n.kind === 'cupid') {
+    const names = selectedMulti.map(id => esc(pById(id)?.name)).join(' ❤️ ');
+    body = `<h3>💘 เลือก 2 คนให้เป็นคู่รัก</h3>
+      <div class="grid">${alive.map(p => playerChip(p, { selectable: true })).join('')}</div>
+      <button class="btn big primary" data-act="cupid" ${selectedMulti.length === 2 ? '' : 'disabled'}>💘 แผลงศร ${names}</button>`;
+  } else if (n.kind === 'witch') {
+    const used = n.witchUsed || {};
+    const modeBtn = (m, label, isUsed) => `<button class="btn ${witchMode === m ? 'primary' : ''}" data-act="witchMode" data-mode="${m}" ${isUsed ? 'disabled' : ''}>${label}${isUsed ? ' (ใช้แล้ว)' : ''}</button>`;
+    body = `<h3>🧙 คืนนี้จะใช้ยาไหม?</h3>
+      <div class="row">${modeBtn('heal', '🧪 ยารักษา', used.heal)}${modeBtn('poison', '☠️ ยาพิษ', used.poison)}</div>
+      ${witchMode ? targetPicker(witchMode === 'poison' ? aliveOthers : alive, { confirmLabel: witchMode === 'heal' ? '🧪 ให้ยารักษา' : '☠️ วางยาพิษ' }) : ''}
+      <button class="btn" data-act="sleep">😴 ไม่ใช้ยา หลับเลย</button>`;
   } else {
-    body = n.done
-      ? '<div class="reveal safe">😴 คุณหลับแล้ว... รอเช้า</div>'
-      : `<p class="center">คุณไม่มีอะไรต้องทำตอนกลางคืน กดปุ่มเพื่อยืนยันว่าหลับแล้ว</p>
+    body = `<p class="center">คุณไม่มีอะไรต้องทำตอนกลางคืน กดปุ่มเพื่อยืนยันว่าหลับแล้ว</p>
          <button class="btn big primary" data-act="sleep">😴 หลับตา</button>`;
   }
   return `
     <p class="center">🌙 ทุกคนต้องกดทำแอคชั่น/หลับตาให้ครบ จึงจะเปลี่ยนเป็นกลางวัน</p>
     ${myRoleCard()}
     ${body}
+    ${notesBox()}
     ${progressBar()}`;
 }
 
@@ -342,6 +390,7 @@ function viewDay() {
     <p class="center">🗣 คุยกันว่าใครคือหมาป่า! หมดเวลาแล้วจะเข้าสู่การโหวตอัตโนมัติ<br>
       <span class="muted small">ถ้าทุกคนกด “ขอโหวตเลย” ครบ จะข้ามไปโหวตทันที</span></p>
     ${myRoleCard()}
+    ${notesBox()}
     ${progressBar()}
     ${readyButton('🗳 ขอโหวตเลย', '✅ ขอโหวตแล้ว (กดเพื่อยกเลิก)')}
     <div class="grid">${state.players.map(p => playerChip(p, { showReady: true })).join('')}</div>`;
@@ -351,6 +400,7 @@ function viewVote() {
   const me = state.me;
   let body;
   if (!me.alive) body = '<p class="center muted">👻 คนตายโหวตไม่ได้</p>';
+  else if (!me.canVote) body = '<p class="center muted">🤪 คุณเสียสิทธิ์โหวตแล้ว</p>';
   else {
     const voted = state.myVote;
     if (!selected && voted && voted !== 'abstain') selected = voted;
@@ -370,11 +420,12 @@ function viewVote() {
 function tallyBox() {
   if (!state.voteTally) return '';
   const byTarget = {};
-  for (const v of state.voteTally) (byTarget[v.to || 'abstain'] ||= []).push(v.from);
-  const rows = Object.entries(byTarget).sort((a, b) => b[1].length - a[1].length).map(([to, froms]) =>
+  for (const v of state.voteTally) (byTarget[v.to || 'abstain'] ||= []).push(v);
+  const sum = vs => vs.reduce((a, v) => a + (v.weight || 1), 0);
+  const rows = Object.entries(byTarget).sort((a, b) => sum(b[1]) - sum(a[1])).map(([to, vs]) =>
     `<div class="tally-row"><b>${to === 'abstain' ? '🤐 งดออกเสียง' : esc(pById(to)?.name)}</b>
-      <span class="count">${froms.length}</span>
-      <div class="muted small">${froms.map(f => esc(pById(f)?.name)).join(', ')}</div></div>`).join('');
+      <span class="count">${sum(vs)}</span>
+      <div class="muted small">${vs.map(v => esc(pById(v.from)?.name) + (v.weight > 1 ? ` (x${v.weight})` : '')).join(', ')}</div></div>`).join('');
   return `<div class="card"><h3>ผลโหวต</h3>${rows}</div>`;
 }
 
@@ -388,33 +439,34 @@ function viewVoteResult() {
     <div class="grid">${state.players.map(p => playerChip(p, { showReady: true })).join('')}</div>`;
 }
 
-function viewHunter() {
-  const mine = state.hunterId === state.me.id;
+function viewRevenge() {
+  const mine = state.shooterId === state.me.id;
+  const shooter = pById(state.shooterId);
+  const r = shooter?.role ? role(shooter.role) : { emoji: '🏹', name: '' };
   return `
     ${announcementBox()}
-    ${mine ? `<h3>🏹 คุณตายแล้ว! เลือกคนที่จะยิงตามไป</h3>
-      ${targetPicker(state.players.filter(p => p.alive), { confirmLabel: '🏹 ยิง' })}
-      <button class="btn" data-act="noShoot">ไม่ยิงใคร</button>`
-    : `<p class="center">รอ ${esc(pById(state.hunterId)?.name)} (นายพราน) เลือกยิง...</p>`}`;
+    ${mine ? `<h3>${r.emoji} คุณตายแล้ว! เลือกคนที่จะพาไปตายด้วย</h3>
+      ${targetPicker(state.players.filter(p => p.alive), { confirmLabel: `${r.emoji} เอาไปด้วย` })}
+      <button class="btn" data-act="noShoot">ไม่เอาใครไป</button>`
+    : `<p class="center">รอ ${esc(shooter?.name)} (${r.emoji} ${esc(r.name)}) ตัดสินใจ...</p>`}`;
 }
 
 function viewGameover() {
-  const win = state.winner === 'village';
-  const seer = (state.seerResults || []).map(r =>
-    `<div>คืน ${r.day}: ส่อง ${esc(pById(r.targetId)?.name)} → ${r.isWolf ? '🐺' : '😇'}</div>`).join('');
   return `
-    <div class="winner ${win ? 'village' : 'wolf'}">${win ? '🎉 ฝ่ายชาวบ้านชนะ!' : '🐺 ฝ่ายหมาป่าชนะ!'}</div>
+    <div class="winner ${esc(state.winner)}">${esc(state.winnerText)}</div>
+    <p class="center">${state.players.find(p => p.id === state.me.id)?.winner ? '🏆 คุณชนะ!' : '😢 คุณแพ้'}</p>
     ${announcementBox()}
     <div class="card"><h3>บทบาทของทุกคน</h3>
       <div class="grid">${state.players.map(p => playerChip(p)).join('')}</div></div>
-    ${seer ? `<div class="card"><h3>🔮 ผลการส่องของหมอดู</h3>${seer}</div>` : ''}
+    ${tallyBox()}
+    ${notesBox()}
     ${state.me.isHost ? '<button class="btn big primary" data-act="playAgain">🔄 เล่นอีกครั้ง</button>' : '<p class="muted center">รอหัวห้องเริ่มรอบใหม่...</p>'}
     <button class="btn link" data-act="leave">ออกจากห้อง</button>`;
 }
 
 const VIEWS = {
   lobby: viewLobby, roleReveal: viewRoleReveal, night: viewNight, dawn: viewDawn,
-  day: viewDay, vote: viewVote, voteResult: viewVoteResult, hunter: viewHunter, gameover: viewGameover,
+  day: viewDay, vote: viewVote, voteResult: viewVoteResult, revenge: viewRevenge, gameover: viewGameover,
 };
 
 function render() {
@@ -424,7 +476,7 @@ function render() {
   g.classList.remove('hidden');
   const night = NIGHT_PHASES.includes(state.phase);
   document.body.className = night ? 'theme-night' : 'theme-day';
-  const icon = { lobby: '🏠', roleReveal: '🎭', night: '🌙', dawn: '🌅', day: '☀️', vote: '🗳', voteResult: '🪢', hunter: '🏹', gameover: '🏁' }[state.phase];
+  const icon = { lobby: '🏠', roleReveal: '🎭', night: '🌙', dawn: '🌅', day: '☀️', vote: '🗳', voteResult: '🪢', revenge: '💀', gameover: '🏁' }[state.phase];
   const showLog = state.phase !== 'lobby' && state.log.length;
   g.innerHTML = `
     <header class="topbar">
@@ -441,7 +493,14 @@ function render() {
 document.addEventListener('click', async e => {
   if (!state) return;
   const sel = e.target.closest('[data-select]');
-  if (sel) { selected = sel.dataset.select; render(); return; }
+  if (sel) {
+    const id = sel.dataset.select;
+    if (state.phase === 'night' && state.night?.kind === 'cupid') {
+      selectedMulti = selectedMulti.includes(id) ? selectedMulti.filter(x => x !== id) : [...selectedMulti, id].slice(-2);
+    } else selected = id;
+    render();
+    return;
+  }
 
   const kick = e.target.closest('[data-kick]');
   if (kick) {
@@ -471,17 +530,19 @@ document.addEventListener('click', async e => {
     }
     case 'start': emit('start'); break;
     case 'ready': emit('ready'); break;
-    case 'sleep': emit('nightAction', {}); break;
+    case 'sleep': emit('nightAction', { mode: 'none' }); break;
     case 'toggleRole': if (state.phase !== 'roleReveal') { roleHidden = !roleHidden; render(); } break;
     case 'confirm': {
       if (!selected) return;
-      if (state.phase === 'night') emit('nightAction', { targetId: selected });
+      if (state.phase === 'night') emit('nightAction', { targetId: selected, mode: witchMode || undefined });
       else if (state.phase === 'vote') emit('vote', { targetId: selected });
-      else if (state.phase === 'hunter') emit('hunterShoot', { targetId: selected });
+      else if (state.phase === 'revenge') emit('revengeShoot', { targetId: selected });
       break;
     }
     case 'abstain': selected = null; emit('vote', { targetId: null }); break;
-    case 'noShoot': if (confirm('ไม่ยิงใครเลยใช่ไหม?')) emit('hunterShoot', { targetId: null }); break;
+    case 'noShoot': if (confirm('ไม่เอาใครไปด้วยใช่ไหม?')) emit('revengeShoot', { targetId: null }); break;
+    case 'cupid': if (selectedMulti.length === 2) emit('nightAction', { targetId: selectedMulti[0], targetId2: selectedMulti[1] }); break;
+    case 'witchMode': witchMode = actEl.dataset.mode; selected = null; render(); break;
     case 'forceNext':
       if (confirm('บังคับไปขั้นต่อไปโดยไม่รอคนที่ยังไม่กด? (ใช้เมื่อมีคนหลุด/ไม่ตอบ)')) emit('forceNext');
       break;

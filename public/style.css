@@ -165,3 +165,18 @@ input[type=checkbox] { width: auto; margin-right: 8px; }
   background: #111827; color: #fff; padding: 12px 18px; border-radius: 12px; max-width: 90%;
   box-shadow: 0 8px 24px rgba(0,0,0,.4);
 }
+
+/* ---- extra roles ---- */
+.team-head { margin: 16px 0 4px; padding: 4px 10px; border-radius: 8px; font-weight: 700; color: #fff; display: inline-block; }
+.team-head.team-wolf { background: var(--wolf); }
+.team-head.team-village { background: var(--village); }
+.team-head.team-neutral { background: #7c3aed; }
+.role-row:not(.active) { opacity: .65; }
+.role-row.active .count { color: var(--accent); }
+.role-badge.team-neutral { background: #7c3aed; }
+.rolecard.team-neutral { background: linear-gradient(135deg, #6d28d9, #3b0764); }
+.winner.jester { background: linear-gradient(135deg, #db2777, #7c3aed); }
+.winner.serialKiller, .winner.nobody { background: linear-gradient(135deg, #374151, #111); }
+.chip.winner-chip { border-color: #eab308; }
+.notes summary { cursor: pointer; font-weight: 600; }
+.notes div { padding: 6px 0; border-bottom: 1px dashed var(--border); }

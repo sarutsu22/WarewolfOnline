@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/sim.js"
+    "test": "node test/roles.js && node test/sim.js"
   },
   "repository": {
     "type": "git",
