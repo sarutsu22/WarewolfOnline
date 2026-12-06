@@ -106,9 +106,11 @@ function applyState(s) {
   }
   state = s;
   render();
+  if (typeof Call !== 'undefined') Call.onState();
 }
 
 function showHome() {
+  if (typeof Call !== 'undefined') { Call.leave(); Call.hide(); }
   $('#home').classList.remove('hidden');
   $('#game').classList.add('hidden');
   document.body.className = 'theme-night';

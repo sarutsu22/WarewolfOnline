@@ -6,6 +6,20 @@ const { Room } = require('./game');
 
 const app = express();
 app.use(express.static(path.join(__dirname, 'public')));
+// ICE servers for the video call. STUN is free; TURN (needed on some mobile /
+// strict networks) can be supplied with env vars TURN_URL, TURN_USERNAME, TURN_CREDENTIAL
+app.get('/ice', (req, res) => {
+  const iceServers = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+  if (process.env.TURN_URL) {
+    iceServers.push({
+      urls: process.env.TURN_URL.split(',').map(s => s.trim()),
+      username: process.env.TURN_USERNAME,
+      credential: process.env.TURN_CREDENTIAL,
+    });
+  }
+  res.json({ iceServers });
+});
+
 const server = http.createServer(app);
 const io = new Server(server);
 
@@ -97,6 +111,7 @@ io.on('connection', socket => {
     return null;
   });
   action('leave', (r, id) => {
+    leaveCall();
     if (r.phase === 'lobby') r.removePlayer(id);
     else r.setConnected(id, false);
     socket.leave(r.code);
@@ -106,7 +121,37 @@ io.on('connection', socket => {
     return 'left'; // suppress second broadcast (socket already left)
   });
 
+  // ---------- video call signaling (WebRTC mesh, server only relays) ----------
+  const callPeers = room => socketsIn(room.code).filter(s => s.data.inCall && s.id !== socket.id);
+  const leaveCall = () => {
+    const room = getRoom();
+    if (!room || !socket.data.inCall) return;
+    socket.data.inCall = false;
+    for (const s of callPeers(room)) s.emit('rtc:peer-left', { id: socket.data.playerId });
+  };
+  socket.on('rtc:join', () => {
+    const room = getRoom();
+    if (!room) return;
+    const peers = [...new Set(callPeers(room).map(s => s.data.playerId))].filter(id => id !== socket.data.playerId);
+    socket.data.inCall = true;
+    socket.emit('rtc:peers', peers); // the newcomer calls everybody already in the call
+  });
+  socket.on('rtc:signal', ({ to, data } = {}) => {
+    const room = getRoom();
+    if (!room || !socket.data.inCall) return;
+    for (const s of callPeers(room)) {
+      if (s.data.playerId === to) s.emit('rtc:signal', { from: socket.data.playerId, data });
+    }
+  });
+  socket.on('rtc:status', (st = {}) => {
+    const room = getRoom();
+    if (!room || !socket.data.inCall) return;
+    for (const s of callPeers(room)) s.emit('rtc:status', { id: socket.data.playerId, mic: !!st.mic, cam: !!st.cam });
+  });
+  socket.on('rtc:leave', leaveCall);
+
   socket.on('disconnect', () => {
+    leaveCall();
     const room = getRoom();
     if (!room) return;
     const id = socket.data.playerId;
