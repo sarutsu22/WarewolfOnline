@@ -1,0 +1,31 @@
+{
+  "name": "werewolf-online",
+  "version": "1.0.0",
+  "description": "เกมหมาป่า (Werewolf) ออนไลน์เล่นกับเพื่อน",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/sim.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sarutsu22/warewolfonline.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/sarutsu22/warewolfonline/issues"
+  },
+  "homepage": "https://github.com/sarutsu22/warewolfonline#readme",
+  "dependencies": {
+    "express": "^5.3.0",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

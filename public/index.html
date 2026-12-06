@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Werewolf Online 🐺</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="theme-night">
+  <div id="app">
+    <!-- Home -->
+    <section id="home" class="screen">
+      <div class="hero">
+        <div class="moon">🌕</div>
+        <h1>Werewolf Online</h1>
+        <p class="sub">เกมหมาป่าเล่นกับเพื่อน — ตั้งห้อง แชร์โค้ด แล้วเริ่มล่า!</p>
+      </div>
+      <div class="card">
+        <label>ชื่อของคุณ</label>
+        <input id="nameInput" maxlength="20" placeholder="เช่น สมชาย" autocomplete="off">
+        <button id="createBtn" class="btn primary big">✨ สร้างห้องใหม่</button>
+        <div class="divider"><span>หรือ</span></div>
+        <label>โค้ดห้อง</label>
+        <div class="row">
+          <input id="codeInput" maxlength="4" placeholder="ABCD" autocomplete="off" class="code-input">
+          <button id="joinBtn" class="btn">เข้าห้อง</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game / lobby (rendered by client.js) -->
+    <section id="game" class="screen hidden"></section>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="client.js"></script>
+</body>
+</html>
