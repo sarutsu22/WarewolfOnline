@@ -72,13 +72,20 @@ const SETUPS = [
       const alive = bots.filter(b => b.state.me.alive);
       const aliveP = st.players.filter(p => p.alive);
       if (st.phase === 'night') {
+        let packTarget = null;
         for (const b of alive) {
+          if (host.state.phase !== 'night') break;
           const n = b.state.night;
           if (n.done && n.kind !== 'wolf') continue;
           const others = aliveP.filter(p => p.id !== b.id);
           let payload = { mode: 'none' };
           switch (n.kind) {
-            case 'wolf': payload = { targetId: rnd(b.state.players.filter(p => p.alive && !(p.role && ROLES[p.role].killer))).id }; break;
+            case 'wolf':
+              // the pack must agree: everybody follows the first wolf's pick
+              packTarget ||= rnd(b.state.players.filter(p => p.alive && !(p.role && ROLES[p.role].killer))).id;
+              if (n.myAction?.targetId === packTarget) continue;
+              payload = { targetId: packTarget };
+              break;
             case 'check': case 'kill': payload = { targetId: rnd(others).id }; break;
             case 'protect': payload = { targetId: rnd(others.filter(p => p.id !== n.lastTarget)).id }; break;
             case 'medium': payload = { targetId: rnd(st.players.filter(p => !p.alive)).id }; break;

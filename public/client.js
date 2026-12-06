@@ -319,8 +319,14 @@ function viewNight() {
     const targets = alive.filter(p => !(p.role && role(p.role).killer));
     const votes = n.wolfVotes || [];
     if (!selected && a.targetId) selected = a.targetId;
-    body = `<h3>🐺 เลือกเหยื่อคืนนี้</h3>
-      <p class="muted small">หมาป่าทุกตัวเห็นการเลือกของกันและกัน เปลี่ยนใจได้จนกว่าทุกคนจะกดเสร็จ (เสียงข้างมากชนะ เสมอ = สุ่ม)</p>
+    const status = n.agreed
+      ? `<div class="reveal wolf">🩸 ทั้งฝูงตกลงกัด: ${esc(pById(n.agreed)?.name)}</div>`
+      : n.packSize > 1
+        ? `<div class="reveal safe">⚠️ ฝูงยังเลือกไม่ตรงกัน (${votes.length}/${n.packSize} ตัวเลือกแล้ว) — ต้องเลือกคนเดียวกันทั้งฝูง</div>`
+        : '';
+    body = `<h3>🐺 เลือกเหยื่อคืนนี้ (1 คนต่อคืน)</h3>
+      <p class="muted small">หมาป่าทั้งฝูงต้องเลือก<b>คนเดียวกัน</b> กลางคืนจึงจะจบ — เห็นการเลือกของเพื่อนหมาป่า และเปลี่ยนใจได้จนกว่าจะตรงกัน</p>
+      ${status}
       ${targetPicker(targets, {
         confirmLabel: a.targetId ? '🔁 เปลี่ยนเป็น' : '🩸 กัด',
         extraFor: p => {

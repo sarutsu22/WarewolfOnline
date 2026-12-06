@@ -123,5 +123,14 @@ r.phase = 'voteResult'; r.startNight();
 r.nightAction('p1', { targetId: 'p4' });
 check(/หมอดู/.test(r.notes.get('p1')[0].text), 'รู้บทบาทคนตาย');
 
+console.log('ฝูงหมาป่าต้องเลือกคนเดียวกัน');
+r = game(['werewolf', 'werewolf', 'villager', 'villager', 'villager', 'villager', 'villager']);
+for (const id of ['p2', 'p3', 'p4', 'p5', 'p6']) r.nightAction(id, {});
+r.nightAction('p0', { targetId: 'p2' });
+r.nightAction('p1', { targetId: 'p3' });
+check(r.phase === 'night' && !r.night.done.has('p0'), 'เลือกไม่ตรงกัน กลางคืนยังไม่จบ');
+r.nightAction('p1', { targetId: 'p2' });
+check(r.phase === 'dawn' && !alive(r, 'p2') && alive(r, 'p3'), 'เลือกตรงกัน -> ตาย 1 คน แล้วเข้าสู่เช้า');
+
 console.log(failed ? `\n${failed} FAILED` : '\nALL ROLE CHECKS PASSED');
 process.exit(failed ? 1 : 0);

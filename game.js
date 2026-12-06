@@ -413,8 +413,10 @@ class Room {
       case 'wolf':
         if (!target || !target.alive) return 'เลือกเป้าหมายที่ยังมีชีวิต';
         if (isKiller(target.role)) return 'กัดหมาป่าด้วยกันไม่ได้';
-        n.actions.set(id, { targetId }); // เปลี่ยนใจได้จนกว่าทุกคนจะเสร็จ
-        break;
+        n.actions.set(id, { targetId }); // เปลี่ยนใจได้จนกว่าทั้งฝูงจะเลือกตรงกัน
+        this.updateWolfConsensus();
+        if (this.requiredIds().every(x => n.done.has(x))) this.resolveNight();
+        return null;
       case 'check': {
         if (!target || !target.alive || target.id === id) return 'เลือกคนอื่นที่ยังมีชีวิต';
         n.actions.set(id, { targetId });
@@ -474,11 +476,29 @@ class Room {
     return null;
   }
 
+  // the pack must agree on ONE victim: wolves only count as "done" once every
+  // living wolf has picked the same target
+  wolfConsensus() {
+    const wolves = this.alivePlayers().filter(p => isKiller(p.role)).map(p => p.id);
+    const targets = wolves.map(id => this.night.actions.get(id)?.targetId);
+    const agreed = targets.length && targets.every(t => t && t === targets[0]) ? targets[0] : null;
+    return { wolves, agreed };
+  }
+
+  updateWolfConsensus() {
+    const { wolves, agreed } = this.wolfConsensus();
+    for (const id of wolves) {
+      if (agreed) this.night.done.add(id);
+      else this.night.done.delete(id);
+    }
+  }
+
   resolveNight() {
     const n = this.night;
     const actionsOf = role => [...n.actions.entries()].filter(([id]) => this.roleOf(id) === role && this.isAlive(id));
 
-    // 1) wolf pack victim: majority of wolf votes, ties broken randomly
+    // 1) wolf pack victim: the agreed target (if the host forced the night to end
+    //    without agreement: majority of wolf votes, ties broken randomly)
     const tally = new Map();
     for (const [id, a] of n.actions) {
       if (isKiller(this.roleOf(id)) && this.isAlive(id)) tally.set(a.targetId, (tally.get(a.targetId) || 0) + 1);
@@ -753,6 +773,9 @@ class Room {
         view.night.wolfVotes = [...n.actions.entries()]
           .filter(([id]) => isKiller(this.roleOf(id)))
           .map(([from, a]) => ({ from, to: a.targetId }));
+        const { wolves, agreed } = this.wolfConsensus();
+        view.night.packSize = wolves.length;
+        view.night.agreed = agreed;
       }
       if (me.role === 'doctor') view.night.lastTarget = this.doctorLast.get(pid) || null;
       if (me.role === 'witch') view.night.witchUsed = this.witchUsed.get(pid) || { heal: false, poison: false };
